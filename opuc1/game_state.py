@@ -340,6 +340,82 @@ FIGHTS = [  # from event/script2 (all 989 scripts, 2026-10-18); later phases aft
     (14252, 14253), (14260, 14261), (14270, 14271), (14280, 14281), (14300, 14301), (14350, 14351),
     (14400, 14401), (15010, 15020)]
 GO_REQ, CAMP_CMD = 0x80002F06, 0x80002F07   # revive done (routine) -> run the dinghy script (client tells the hook)
+
+# ---- Boss saves (1.2.0, user 2026-11-28; tools/opuc_savetest.py v6, docs/changes_0_18.md "saving on an island") ----
+# Every boss start script begins with CharaSceneBefore(), a fade to black and ::suspend([ 100, 250 ]) (Doom Guardian:
+# ::suspend([ 104 ])). Code patch at the script update's "suspend read" exit 0x80097A00 (addi r3,r1,8; r15 = script
+# object, +136 = its number, +256 = wait state): while BS_ARM is set and the script is in BS_TABLE (and isn't the
+# object that saved last), the game saves - GameSave(0, stage of this island) after setting the stored event to -1
+# (GameSave only saves when the event differs; 0x800FE210 is the setter) - and the wait becomes state 13, the wait of
+# ::suspend([112]), whose handler (0x800973B4) waits for the memory card and closes the save. The script then carries
+# on into the fight. Event 0 = nothing runs on load; the reload is at the island's continue spot.
+# The handler's "saved OK" call (0x80097410 bl 0x80097c7c) goes through BS_OK_AT, which turns BS_PENDING into
+# BS_VANILLA and sets the Game Over routine's pass count (GO_BYTE) to 120, so it takes the vanilla Game Over (back
+# to the title) instead of the revive / fight restart; the client doesn't reset that count while BS_VANILLA is set. The client arms on islands, keeps it off from the save until that boss is done, and clears
+# everything when a new save is loaded.
+BOSS_SAVE_SCRIPTS = [11300,           # Kuma
+                     11350,           # Eneru
+                     11400,           # Buggy
+                     12300,           # Kuro / Krieg
+                     12350,           # Gecko Moria
+                     12400,           # Nightmare Luffy
+                     13300,           # Wapol
+                     13350,           # Spandam (Aokiji 13353 follows straight after: no save, lose -> refight Spandam)
+                     13400,           # Rampaging Chopper
+                     14300,           # Ace
+                     14350,           # Blackbeard
+                     14400,           # Evil Guardian
+                     15010]           # Doom Guardian (touch spot 15010)
+BOSS_SAVE_DONE = {13350: 13355,      # Spandam: kept until Aokiji (13355) is beaten - losing to Aokiji reloads before Spandam
+                  15010: 15030}      # Doom Guardian: until its final form (15030)
+# Boss scripts that switch their own trigger off before the save point: trigger -> (script that arms it, last script
+# of that boss). Doom Guardian: 15010 starts with FuncSetEnable(15010, false); 15005 arms it; 15030 = final form beaten.
+BOSS_TRIGGERS = {15010: (15005, 15030)}
+BS_SITE, BS_SITE_ORIG, BS_AT = 0x80097A00, 0x38610008, 0x80001C00
+BS_OK_SITE, BS_OK_AT, BS_OK_TARGET = 0x80097410, 0x80001D00, 0x80097C7C
+BS_DATA = 0x80001D80
+BS_ARM, BS_PENDING, BS_VANILLA = BS_DATA, BS_DATA + 1, BS_DATA + 2
+BS_OBJ, BS_TOOK, BS_REC0, BS_REC1, BS_TABLE = BS_DATA + 4, BS_DATA + 8, BS_DATA + 0x10, BS_DATA + 0x18, BS_DATA + 0x20
+BS_STAGE_BASE = 19614                # IdxToID argument of field index 0 (Sunny); islands follow
+STORED_EVENT_SET, GAME_SAVE = 0x800FE210, 0x800A0B68
+
+
+def boss_save_code() -> List[int]:
+    at = BS_AT
+    c, fix, lab = [], [], {}
+    def e(*xs): c.extend(xs)
+    def br(op, label): fix.append((len(c), op, label)); c.append(0)
+    def call(t): c.append(0x48000001 | ((t - (at + 4 * len(c))) & 0x3FFFFFC))
+    lo = lambda a: a & 0xFFFF
+    e(0x9421FFF0, 0x7C0802A6, 0x90010014)                       # frame
+    e(lis(5, 0x8000), lbz(0, lo(BS_ARM), 5), cmpwi(0, 0)); br(0x41820000, "done")
+    e(lwz(6, 136, 15), cmpwi(6, 0)); br(0x41820000, "done")    # the script's number
+    e(lwz(7, lo(BS_OBJ), 5), 0x7C077800); br(0x41820000, "done")   # cmpw r7,r15: this object saved already
+    e(addi(8, 5, lo(BS_TABLE) - 4))
+    lab["loop"] = len(c)
+    e(0x84E80004, cmpwi(7, 0)); br(0x41820000, "done")         # lwzu r7,4(r8)
+    e(0x7C073000); br(0x40820000, "loop")                       # cmpw r7,r6
+    e(li(0, 0), stb(0, lo(BS_ARM), 5), li(0, 1), stb(0, lo(BS_PENDING), 5))
+    e(stw(15, lo(BS_OBJ), 5), stw(6, lo(BS_TOOK), 5))
+    e(li(4, -1), li(5, 0)); call(STORED_EVENT_SET)              # stored event = -1
+    e(lis(3, 0x8000), addi(3, 3, lo(BS_REC0)), addi(4, 3, 8)); call(GAME_SAVE)
+    e(li(0, 13), stw(0, 256, 15))                               # wait for the save like ::suspend([112])
+    lab["done"] = len(c)
+    e(0x80010014, 0x7C0803A6, 0x38210010, BS_SITE_ORIG)
+    c.append(0x48000000 | ((BS_SITE + 4 - (at + 4 * len(c))) & 0x3FFFFFC))
+    for i, op, label in fix:
+        c[i] = op | (((lab[label] - i) * 4) & 0xFFFC)
+    assert at + 4 * len(c) <= BS_OK_AT
+    return c
+
+
+def boss_save_ok_code() -> List[int]:
+    lo = lambda a: a & 0xFFFF
+    c = [lis(4, 0x8000), lbz(0, lo(BS_PENDING), 4), cmpwi(0, 0), 0x4182001C,     # beq -> tail
+         li(0, 0), stb(0, lo(BS_PENDING), 4), li(0, 1), stb(0, lo(BS_VANILLA), 4),
+         li(0, 120), stb(0, lo(GO_BYTE), 4)]                     # Game Over pass count 120 = vanilla Game Over
+    c.append(0x48000000 | ((BS_OK_TARGET - (BS_OK_AT + 4 * len(c))) & 0x3FFFFFC))
+    return c
 RESET_OBJ_PTR = 0x8068A298      # +4 = soft reset requested (title screen / Game Over), +0x10 chapter
 
 def lwz(rd, d, ra): return (32 << 26) | (rd << 21) | (ra << 16) | (d & 0xFFFF)
@@ -725,6 +801,8 @@ class GameState:
     def __init__(self, log=print):
         self.log = log
         self.hooked = False
+        self.fish_halved: Set[Tuple[int, int]] = set()   # (session, fish table address) already halved
+        self.bs_trigger_session = -1                       # session whose boss triggers were checked
         self.patched = False
         self.scan_cache: Dict[str, List[int]] = {}
         self.last_scan = 0.0
@@ -820,6 +898,8 @@ class GameState:
         if self.game_since is None:
             self.game_since = time.monotonic()
             self.session_mgr = m
+            if self.u32(BS_SITE) == _b(BS_SITE, BS_AT):
+                self.w(BS_DATA, bytes(0x0C))                     # new save loaded: no boss save in progress
         # after a Game Over revive: back to the Thousand Sunny (dinghy script 11990) through the hook 2 s later
         if self.rd(GO_REQ, 1)[0]:
             if self.go_req_seen is None:
@@ -871,8 +951,9 @@ class GameState:
             fight = self.fight_in_progress()
             if fight and self.script_flags([fight[0]]) and not self.func_enabled(fight[1]):
                 self.set_func_enable(fight[1], True)
-        # Game Over pass counter (120 passes, then vanilla): reset it 3 s after it first moved
-        if self.rd(GO_BYTE, 1)[0]:
+        # Game Over pass counter (120 passes, then vanilla): reset it 3 s after it first moved - not while a boss save
+        # holds it at 120 (vanilla Game Over in that fight)
+        if self.rd(GO_BYTE, 1)[0] and not (self.u32(BS_SITE) == _b(BS_SITE, BS_AT) and self.rd(BS_VANILLA, 1)[0]):
             if self.go_seen is None:
                 self.go_seen = time.monotonic()
             elif time.monotonic() - self.go_seen > 3:
@@ -880,6 +961,7 @@ class GameState:
                 self.go_seen = None
         else:
             self.go_seen = None
+        self.boss_saves_tick()
 
     def settled(self, wait: float = 5.0) -> bool:
         """In a loaded save for a few seconds (not on the title screen, loading or resetting)."""
@@ -1033,9 +1115,63 @@ class GameState:
             self.patch_franky()
             self.patch_coins()
         self.patch_shrine_touch()
+        self.patch_boss_saves()
         if int(sd.get("expanded_storage", 0)):
             self.patch_storage_save()
         self.patched = True
+
+    def patch_boss_saves(self) -> None:
+        """Boss flowers save the game before the fight (1.2.0). Code patch (title screen)."""
+        new_site, new_ok = _b(BS_SITE, BS_AT), bl(BS_OK_SITE, BS_OK_AT)
+        if self.u32(BS_SITE) not in (BS_SITE_ORIG, new_site) or \
+                self.u32(BS_OK_SITE) not in (bl(BS_OK_SITE, BS_OK_TARGET), new_ok):
+            self.say_once("bosssave", "Boss saves: the game's code isn't as expected - not patched.")
+            return
+        self.w(BS_DATA, bytes(0x20))
+        self.w(BS_REC0, struct.pack(">IIII", 0, 1, BS_STAGE_BASE, 1))
+        self.w(BS_TABLE, b"".join(struct.pack(">I", n) for n in BOSS_SAVE_SCRIPTS + [0]))
+        self.w(BS_AT, b"".join(struct.pack(">I", x) for x in boss_save_code()))
+        self.w(BS_OK_AT, b"".join(struct.pack(">I", x) for x in boss_save_ok_code()))
+        self.w32(BS_SITE, new_site)
+        self.w32(BS_OK_SITE, new_ok)
+
+    def boss_saves_tick(self) -> None:
+        """Arm the boss save on islands; keep it off from a boss save until that boss's fight is over."""
+        if self.u32(BS_SITE) != _b(BS_SITE, BS_AT) or not self.settled(1.0):
+            return
+        if self.bs_trigger_session != self.sessions:
+            # Once per loaded save: boss triggers a boss script switches off BEFORE its save point are saved off
+            # (Doom Guardian: FuncSetEnable(15010, false) first). Loading runs st_load, which doesn't switch them back
+            # on (st_continue / st_newgame do), so put them back while their boss isn't beaten.
+            self.bs_trigger_session = self.sessions
+            for trigger, (needs, done) in BOSS_TRIGGERS.items():
+                flags = self.script_flags([needs, done, trigger])
+                if needs in flags and done not in flags and trigger not in flags and not self.func_enabled(trigger):
+                    self.set_func_enable(trigger, True)
+        took = self.u32(BS_TOOK)
+        if took:
+            done = BOSS_SAVE_DONE.get(took)
+            flags = self.script_flags([took] + ([done] if done else []))
+            over = took in flags and (done in flags if done else self.fight_in_progress() is None)
+            if not over:
+                if self.rd(BS_ARM, 1)[0]:
+                    self.w(BS_ARM, b"\0")
+                return
+            if self.rd(BS_VANILLA, 1)[0]:
+                self.w(GO_BYTE, b"\0")
+            self.w(BS_PENDING, b"\0\0")                         # pending, vanilla Game Over
+            self.w32(BS_TOOK, 0)
+        fm = self.u32(FIELD_MGR_PTR)
+        field = self.u32(fm + 0x20) if valid(fm) else None
+        if field is None or not 1 <= field <= 5:
+            if self.rd(BS_ARM, 1)[0]:
+                self.w(BS_ARM, b"\0")
+            return
+        rec1 = struct.pack(">II", BS_STAGE_BASE + field, 1)
+        if self.rd(BS_REC1, 8) != rec1:
+            self.w(BS_REC1, rec1)
+        if not self.rd(BS_ARM, 1)[0]:
+            self.w(BS_ARM, b"\1")
 
     def patch_franky(self) -> None:
         """Franky's Supplies menu (0.30.0): crafting-menu stubs, the outside Storage touch redirect and the
@@ -1082,21 +1218,38 @@ class GameState:
             self.w32(s_, new)
 
     def easier_fish(self) -> None:
-        """Halve every fish's pull once per loaded fish table (0.30.0, Easier Fish)."""
+        """Halve every fish's pull once per loaded fish table (0.30.0, Easier Fish).
+        1.1.2: at most once per table address per play session, only in a settled save, and only the pull halfwords
+        are written. Going back to the title frees the fish table but the item manager (0x805E91E0) keeps the old
+        pointer; the memory is reused, the checksum no longer matched, and the client halved it again - straight
+        through the heap's block headers (size 0x400 -> 0x200), so the next load hung in the allocator (user's
+        hold dump, 2026-11-28)."""
+        if not self.settled() or self.resetting():
+            return
         n, recs = self.u32(0x805E91E0 + 0x18), self.u32(0x805E91E0 + 0x1C)
         if not valid(recs) or not 0 < n <= 64:
             return
-        data = bytearray(self.rd(recs, 64 * n))
-        pulls = b"".join(bytes(data[64 * i + 0x1A + 8 * k:64 * i + 0x1C + 8 * k]) for i in range(n) for k in range(5))
-        if self.rd(FISH_MARK, 8) == struct.pack(">II", recs, zlib.crc32(pulls)):
+        if (self.sessions, recs) in self.fish_halved:
             return
-        for i in range(n):
-            for k in range(5):
-                o = 64 * i + 0x1A + 8 * k
-                struct.pack_into(">H", data, o, struct.unpack_from(">H", data, o)[0] // 2)
-        self.w(recs, bytes(data))
-        pulls = b"".join(bytes(data[64 * i + 0x1A + 8 * k:64 * i + 0x1C + 8 * k]) for i in range(n) for k in range(5))
-        self.w(FISH_MARK, struct.pack(">II", recs, zlib.crc32(pulls)))
+        data = self.rd(recs, 64 * n)
+        offs = [64 * i + 0x1A + 8 * k for i in range(n) for k in range(5)]
+        pulls = b"".join(data[o:o + 2] for o in offs)
+        if self.rd(FISH_MARK, 8) == struct.pack(">II", recs, zlib.crc32(pulls)):
+            self.fish_halved.add((self.sessions, recs))
+            return
+        halved = []
+        for o in offs:
+            v = struct.unpack_from(">H", data, o)[0]
+            halved.append(struct.pack(">H", v // 2))
+            if v // 2 != v:
+                self.w(recs + o, halved[-1])
+        self.fish_halved.add((self.sessions, recs))
+        self.w(FISH_MARK, struct.pack(">II", recs, zlib.crc32(b"".join(halved))))
+
+    def resetting(self) -> bool:
+        """The game is on its way back to the title screen (soft reset requested)."""
+        ro = self.u32(RESET_OBJ_PTR)
+        return valid(ro) and self.rd(ro + 4, 1)[0] != 0
 
     def rename_supply(self) -> None:
         """Franky's Supply is shown as "Art of Supplying" (0.30.0): the str_fra table found by the RAM scan."""

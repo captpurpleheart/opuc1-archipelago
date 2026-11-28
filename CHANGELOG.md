@@ -1,5 +1,20 @@
 # Changelog
 
+## Version v1.1.3 - A New Game Over Workaround
+No YAML changes: 1.1.0 YAMLs and seeds work as they are.
+
+### **Changes**
+- **Boss Battles** - Before starting a boss fight, the game will prompt you to save. I *highly* recommend saving
+  before boss fights, especially if playing with Death Link on with friends. Losing a boss fight uses the game's
+  original Game Over sequence once again: you will be booted back to the Title Screen. When you reload the save,
+  you will be at the entrance of the island you were on, and will be able to retry the boss fight. As you save
+  before boss fights now, any consumables you used in the fight will be restored if you lose. As long as you use
+  the save prompt before each boss, you will never lose any meaningful progress.
+  - The existing workaround for dying while roaming on islands, or in any ambush sequences, is still in place. This
+    change only affects boss battles.
+- **Black Screen Hold Fix** - The black screen hold upon reloading a save after returning to the title has been
+  fixed.
+
 ## Version v1.1.0 - PopTracker Map Tracker
 A new PopTracker pack, plus logic fixes from test runs. No new YAML options: 1.0.x YAMLs work as they are, but
 generate again to get the logic fixes.

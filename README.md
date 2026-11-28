@@ -35,8 +35,10 @@ client's Gabri Energy tab (1 Energy = 10 MJ, Gold 20 MJ; converting keeps 80%).
 death; a received death knocks out the Straw Hat you're controlling once it's safe (never on the Thousand Sunny).
 
 Other quality-of-life changes the client makes:
-- No Game Over: the party is revived instead. Boss fights restart, ambushes carry on, and elsewhere you're
-  taken back to the Thousand Sunny.
+- Boss fights ask you to save before they start. Lose a boss fight after saving and you get the game's own Game
+  Over: load the save and you're at the island's entrance, ready to try again (without saving, the fight restarts).
+- Everywhere else there's no Game Over: the party is revived. Ambushes carry on, and elsewhere you're taken back to
+  the Thousand Sunny.
 - Archipelago messages in game: items you send and receive are shown on screen (`/messages` in the client to
   change or turn them off).
 - Received items arrive through the game's own "obtained" messages. The **Armed Items** tab shows anything the
@@ -77,9 +79,6 @@ Other quality-of-life changes the client makes:
    save. If a save was already loaded when the client connected, it sends no checks and gives no items for it:
    reset to the title screen and load again.
 7. Start a new game (or load a save from this seed) and keep the client open while you play.
-
-**Known issue:** don't load a save after quitting to the title screen (it can hang on a black screen). Close the
-game, start it again (client at the title screen) and load.
 
 If the client reports that dolphin-memory-engine is missing, install it into the Python that runs Archipelago:
 `pip install dolphin-memory-engine`.

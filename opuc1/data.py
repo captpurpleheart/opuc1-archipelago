@@ -322,10 +322,12 @@ for _k in range(3):
 # Log Poses open islands in the Next Island menu (the Wooded Isle is always open)
 _add("Gorge Isle, The Cliff Ruins", PROG, 1, "island", 2)   # was "the Ruined Path" (0.21.0)
 _add("Central Isle, New Beginnings", PROG, 1, "island", 5)
-# The Final Door (shrine 500): locked (impossible cost) until this item; only in the pool with goal doom_guardian
-_add("The Final Door", PROG, 1, "shrine", 500)
-SHRINE_ACCESS["The Final Door"] = 500
-ISLAND_5_ITEMS = {"Central Isle, New Beginnings", "The Final Door"}
+# The Final Door (shrine 500): locked (impossible cost) until this item; only in the pool with goal doom_guardian.
+# 1.1.4 (user): renamed "The Final Door" -> "Central Isle Shrine Access" (same id), like the other access items.
+FINAL_DOOR_ITEM = "Central Isle Shrine Access"
+_add(FINAL_DOOR_ITEM, PROG, 1, "shrine", 500)
+SHRINE_ACCESS[FINAL_DOOR_ITEM] = 500
+ISLAND_5_ITEMS = {"Central Isle, New Beginnings", FINAL_DOOR_ITEM}
 ISLAND_2_ITEMS = set(GORGE_SHRINE_ACCESS) | {"Thousand Sunny Build Site 1 Access",
                                              "Gorge Isle, The Cliff Ruins"} | {f"Map {m}, Fragment {k + 1}" for m, n in ((1, 4), (4, 5), (6, 3))
                                                for k in range(n)}

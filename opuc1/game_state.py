@@ -14,6 +14,14 @@ from .data import BASE_ID, CRAFTS, DUMMY_RECIPES, ITEM_TABLE, ITEMS, LOCATIONS, 
 from .tables import ABILITY_EXP, EXP_TABLES, LVL_TABLES, RECIPE_COMMENTS, SHRINE_COSTS
 
 GAME_ID = b"ROUPAF"
+# 1.1.4: the game ID alone doesn't prove the addresses match (another disc revision, or a modified / patched game
+# would have the same ID). The client only runs on the build it was made for: disc revision 0 (0x80000007) and
+# these words of main.dol that the client never patches (the character manager's callback table and a few function
+# starts). Player report: twice "Unexpected callback 000000xx" (garbage where the callback table should be) followed
+# by a played-through game's checks and the goal on a new game.
+GAME_REVISION = 0
+CODE_FINGERPRINT = ((0x8051D5DC, 0x8003FCD4), (0x8051D5E8, 0x80043160), (0x8003FCD4, 0x9421FFE0),
+                    (0x80043160, 0x9421FFD0), (0x800A0B68, 0x9421FFE0), (0x800FE210, 0x9421FFF0))
 MEM_REGIONS = [(0x80000000, 0x01800000), (0x90000000, 0x04000000)]
 
 # ---- pointers ------------------------------------------------------------------------------------
@@ -222,18 +230,38 @@ SHRINE_TOUCH_SITES = [(0x8004305C, 0x2C1E0000, 30, 0x80001E00), (0x800431EC, 0x2
 SHRINE_LOCK_BITS = 0x80001F80
 
 
+# 1.1.4 (user): touching a locked shrine shows why ("Requires Wooded Isle Shrine 2 Access"). The touch check
+# (0x80043160, character manager callback slot 4, every frame) runs its gate with recording on: each frame the player
+# is on a locked shrine its id goes to SHRINE_TOUCHED (u16) and the u16 after it counts up, so the client sees a new
+# touch when the counter starts moving. Its gate is longer, so it ends past 0x80001E80 (free up to SHRINE_TOUCHED).
+SHRINE_TOUCHED = 0x80001F70
+
+
 def shrine_gate_code(reg: int) -> List[int]:
-    return [cmpwi(reg, 0), 0x4D820020,                                   # 0-1 no object: as before
-            (32 << 26) | (0 << 21) | (reg << 16) | 0x130,                # 2 lwz r0, 0x130(rX) (shrine id)
-            0x280003FF, 0x41810028,                                      # 3-4 id > 1023 -> 14
-            0x540CE8FE,                                                  # 5 srwi r12, r0, 3
-            0x3D608000, 0x616B0000 | (SHRINE_LOCK_BITS & 0xFFFF),        # 6-7 r11 = SHRINE_LOCK_BITS
-            0x7D8B60AE,                                                  # 8 lbzx r12, r11, r12
-            0x5400077E,                                                  # 9 clrlwi r0, r0, 29
-            0x7D8C0430,                                                  # 10 srw r12, r12, r0
-            0x718C0001, 0x41820008,                                      # 11-12 bit clear -> 14
-            li(reg, 0),                                                  # 13 locked: no shrine here
-            cmpwi(reg, 0), 0x4E800020]                                   # 14-15
+    record = reg == 31
+    c, fix, lab = [], [], {}
+    def e(*xs): c.extend(xs)
+    def br(op, label): fix.append((len(c), op, label)); c.append(0)
+    e(cmpwi(reg, 0), 0x4D820020)                                         # no object: as before (beqlr)
+    e((32 << 26) | (0 << 21) | (reg << 16) | 0x130)                      # lwz r0, 0x130(rX) (shrine id)
+    e(0x280003FF); br(0x41810000, "end")                                 # id > 1023 -> end
+    e(0x540CE8FE)                                                        # srwi r12, r0, 3
+    e(0x3D608000, 0x616B0000 | (SHRINE_LOCK_BITS & 0xFFFF))              # r11 = SHRINE_LOCK_BITS
+    e(0x7D8B60AE, 0x5400077E, 0x7D8C0430, 0x718C0001)                    # lbzx; clrlwi r0,29; srw; andi. 1
+    br(0x41820000, "end")                                                # bit clear -> end
+    if record:
+        e((32 << 26) | (reg << 16) | 0x130)                              # lwz r0, 0x130(rX)
+        rel = SHRINE_TOUCHED - SHRINE_LOCK_BITS                          # r11 = SHRINE_LOCK_BITS here
+        e(0xB0000000 | (11 << 16) | (rel & 0xFFFF))                      # sth r0, SHRINE_TOUCHED
+        e(0xA1800000 | (11 << 16) | ((rel + 2) & 0xFFFF))                # lhz r12, SHRINE_TOUCHED + 2
+        e(0x398C0001)                                                    # addi r12, r12, 1
+        e(0xB1800000 | (11 << 16) | ((rel + 2) & 0xFFFF))                # sth r12, SHRINE_TOUCHED + 2
+    e(li(reg, 0))                                                        # locked: no shrine here
+    lab["end"] = len(c)
+    e(cmpwi(reg, 0), 0x4E800020)
+    for i, op, label in fix:
+        c[i] = op | (((lab[label] - i) * 4) & 0xFFFC)
+    return c
 
 
 # Expanded Storage (0.32.3; the menu shows up to 45 slots, 9 per row - user test with tools/opuc_storage.py). Storage
@@ -304,6 +332,7 @@ ISLAND_CODE = [0x28030006, 0x41810014, 0x3C808000, 0x38842780,
                0x48000000 | ((ISLAND_FUNC + 4 - (ISLAND_CODE_AT + 28)) & 0x3FFFFFC)]
 # instant unlock hook (per-frame callback slot 3 of the character manager)
 STUB, HOOK_FLAG, HOOK_COUNTER = 0x80002C00, 0x80002F20, 0x80002F21
+HOOK_ORIG = 0x8003FCD4                       # the game's own callback in character manager slot 3
 MOVE_CHECKER, ABILITY_CHECKER = 0x800680B8, 0x80067E88
 HOOK_SLOT = 3
 GIVE_FLAG, GIVE_ITEM_AT, GIVE_COUNT_AT = 0x80002F22, 0x80002F24, 0x80002F28
@@ -802,7 +831,9 @@ class GameState:
         self.log = log
         self.hooked = False
         self.fish_halved: Set[Tuple[int, int]] = set()   # (session, fish table address) already halved
+        self.bad_version: Optional[str] = None             # set when Dolphin runs another build of the game (1.1.4)
         self.bs_trigger_session = -1                       # session whose boss triggers were checked
+        self.clear_session, self.clear_was_off = -1, False   # cleared_now(): clear byte seen off this session
         self.patched = False
         self.scan_cache: Dict[str, List[int]] = {}
         self.last_scan = 0.0
@@ -830,12 +861,27 @@ class GameState:
             return False
         try:
             ok = dme.read_bytes(0x80000000, 6) == GAME_ID
+            if ok:
+                ok = self.check_version()
         except RuntimeError:
             ok = False
         if not ok:
             dme.un_hook()
         self.hooked = ok
         return ok
+
+    def check_version(self) -> bool:
+        """True for the game build this client is made for. Sets self.bad_version when it's another one."""
+        rev = dme.read_bytes(0x80000007, 1)[0]
+        words = [struct.unpack(">I", dme.read_bytes(a, 4))[0] for a, _v in CODE_FINGERPRINT]
+        if not any(words):
+            return False                                 # main.dol not loaded yet (booting)
+        wrong = [f"{a:08X}={w:08X}" for (a, v), w in zip(CODE_FINGERPRINT, words) if w != v]
+        if rev != GAME_REVISION or wrong:
+            self.bad_version = f"disc revision {rev}" + (f", code differs at {', '.join(wrong)}" if wrong else "")
+            return False
+        self.bad_version = None
+        return True
 
     def rd(self, a: int, n: int) -> bytes:
         return dme.read_bytes(a, n)
@@ -855,8 +901,17 @@ class GameState:
             self.log(msg)
 
     def chara_mgr(self) -> Optional[int]:
+        """The character manager, only once it's a live, set-up object: its callback slot 3 holds the game's own
+        callback (0x8003FCD4, PTMF marker -1 before it) or our hook. 1.1.4: a player's logs showed junk there
+        ("Unexpected callback 00000080 / 0000803F") - the pointer was set while the object was still being built (or
+        wasn't the manager), and everything read from such a "game" is junk too."""
         m = self.u32(CHARA_MGR_PTR)
-        return m if valid(m) else None
+        if not valid(m):
+            return None
+        entry = m + 8 + HOOK_SLOT * 12
+        if self.u32(entry) not in (HOOK_ORIG, STUB) or self.u32(entry - 4) != 0xFFFFFFFF:
+            return None
+        return m
 
     def in_game(self) -> bool:
         return self.chara_mgr() is not None
@@ -2619,6 +2674,10 @@ class GameState:
                 and self.rd(SHRINE_LOCK_BITS, 128) != bytes(bits):
             self.w(SHRINE_LOCK_BITS, bytes(bits))
 
+    def shrine_touched(self) -> Tuple[int, int]:
+        """(id of the locked shrine last touched, touch frame counter) - 1.1.4."""
+        return struct.unpack(">HH", self.rd(SHRINE_TOUCHED, 4))
+
     def patch_shrine_touch(self) -> None:
         """Locked shrines can't be touched (0.31.0). Code patch (title screen); nothing locked until the client
         fills SHRINE_LOCK_BITS."""
@@ -2626,6 +2685,7 @@ class GameState:
             self.say_once("shrine_touch", "Shrine touch spots: the game's code isn't as expected - not patched.")
             return
         self.w(SHRINE_LOCK_BITS, bytes(128))
+        self.w(SHRINE_TOUCHED, bytes(4))
         for s_, _o, reg, at in SHRINE_TOUCH_SITES:
             self.w(at, b"".join(struct.pack(">I", x) for x in shrine_gate_code(reg)))
             self.w32(s_, bl(s_, at))
@@ -2699,7 +2759,10 @@ class GameState:
             self.w32(base, STORAGE_SLOTS)
             return
         data = self.rd(slots + STORAGE_VANILLA * 16, extra * 16)
-        keep = b"".join(struct.pack(">HBB", *struct.unpack_from(">IB", data, 16 * k), 0) for k in range(extra))
+        # 1.1.4: a slot that isn't an item (e.g. a new game's empty slots, id 0xFFFFFFFF) is kept as empty; it used to
+        # raise every pass (player log: struct.error 'H' format), which stopped the whole item pass on a new game
+        slot = [struct.unpack_from(">IB", data, 16 * k) for k in range(extra)]
+        keep = b"".join(struct.pack(">HBB", item, count, 0) if 0 < item <= 0xFFFF else bytes(4) for item, count in slot)
         if self.rd(d + STORAGE_KEEP_OFF, len(keep)) != keep:
             self.w(d + STORAGE_KEEP_OFF, keep)
 
@@ -3132,9 +3195,24 @@ class GameState:
             self.w(ISLAND_TABLE, bytes(t))
 
     def game_cleared(self) -> bool:
-        """GameIsClear: [0x8068A298] + 6, set by GameClear() at the end of the final boss (script 15030)."""
+        """GameIsClear: [0x8068A298] + 6, set by GameClear() at the end of the final boss (script 15030).
+        It also stays set from a cleared save file: loading one, or starting a New Game after one (that's how the
+        game's New Game+ works), so on its own it doesn't mean the final boss was just beaten."""
         ro = self.u32(RESET_OBJ_PTR)
         return valid(ro) and self.rd(ro + 6, 1)[0] != 0
+
+    def cleared_now(self) -> bool:
+        """The clear byte went from 0 to 1 while a save of this play session was loaded, i.e. GameClear() ran now
+        (1.1.4, player report: a goal sent on starting a New Game, the byte still set from an earlier cleared file).
+        """
+        cleared = self.game_cleared()
+        if self.clear_session != self.sessions:
+            self.clear_session, self.clear_was_off = self.sessions, False
+        if not cleared:
+            if self.in_game():
+                self.clear_was_off = True
+            return False
+        return self.clear_was_off
 
     def chapter(self) -> int:
         """Story chapter (island bosses beaten + 2), [0x8068A298] + 0x10; 0 if not readable."""

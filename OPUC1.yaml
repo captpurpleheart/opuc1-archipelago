@@ -16,14 +16,15 @@ One Piece Unlimited Cruise 1:
   # island item. god_eneru: "God" Eneru on the Wooded Isle. gecko_moria: Gecko Moria on the Gorge Isle.
   # aokiji: Aokiji on the Iceberg Isle. blackbeard: Blackbeard on the Cave Isle. doom_guardian: the Doom
   # Guardian on Central Isle, behind The Final Door. With any goal but doom_guardian, the Doom Guardian
-  # fight is left out (no "The Final Door" item).
+  # fight is left out (no "Central Isle Shrine Access" item).
   # Options: god_eneru, gecko_moria, aokiji, blackbeard, doom_guardian
   goal: doom_guardian
 
   # Extra Final Door Requirement: Goal doom_guardian only. What else The Final Door needs (besides its
-  # item and its Energy). none: nothing else. island_bosses: every Mid Boss and Island Boss beaten
-  # (Kuma, Eneru, Kuro, Krieg, Moria, Wapol, Spandam, Aokiji, Ace, Blackbeard). all_bosses: those and
-  # every Secret Boss (Buggy, Nightmare Luffy, Rampaging Chopper, Evil Guardian).
+  # item, "Central Isle Shrine Access", and its Energy). none: nothing else. island_bosses: every Mid
+  # Boss and Island Boss beaten (Kuma, Eneru, Kuro, Krieg, Moria, Wapol, Spandam, Aokiji, Ace,
+  # Blackbeard). all_bosses: those and every Secret Boss (Buggy, Nightmare Luffy, Rampaging Chopper,
+  # Evil Guardian).
   # Options: none, island_bosses, all_bosses
   extra_final_door_requirement: none
 

@@ -26,7 +26,7 @@ class Goal(Choice):
     god_eneru: "God" Eneru on the Wooded Isle. gecko_moria: Gecko Moria on the Gorge Isle. aokiji: Aokiji on the
     Iceberg Isle. blackbeard: Blackbeard on the Cave Isle. doom_guardian: the Doom Guardian on Central Isle, behind
     The Final Door.
-    With any goal but doom_guardian, the Doom Guardian fight is left out (no "The Final Door" item)."""
+    With any goal but doom_guardian, the Doom Guardian fight is left out (no "Central Isle Shrine Access" item)."""
     display_name = "Goal"
     option_god_eneru = 0
     option_gecko_moria = 1
@@ -40,7 +40,7 @@ class Goal(Choice):
 
 
 class ExtraFinalDoorRequirement(Choice):
-    """Goal doom_guardian only. What else The Final Door needs (besides its item and its Energy).
+    """Goal doom_guardian only. What else The Final Door needs (besides its item, "Central Isle Shrine Access", and its Energy).
     none: nothing else.
     island_bosses: every Mid Boss and Island Boss beaten (Kuma, Eneru, Kuro, Krieg, Moria, Wapol, Spandam, Aokiji, Ace,
     Blackbeard).

@@ -247,7 +247,7 @@ class OPUCWorld(World):
                 count = 0                   # this room isn't opened by its own item
             if d.data == "franky" and not self.options.franky_supplies.value:
                 count = 0                   # no Franky's Supplies in this seed
-            if d.name == "The Final Door" and self.options.goal.value != 2:
+            if d.name == "Central Isle Shrine Access" and self.options.goal.value != 2:
                 count = 0                   # the Doom Guardian is only fought with his goal
             cannon = self.options.wherever_cannon_unlock.value
             if (d.name == "Thousand Sunny Build Site 1 Access" and cannon) or (d.kind == "cannon" and cannon != 1):
@@ -620,7 +620,7 @@ class OPUCWorld(World):
         if self.options.goal.value == 2:
             # final boss: the Final Door needs 1000 of five Energy colours (only reachable at Gabri level 13)
             bosses = [mw.get_location(n, p) for n in final_door_bosses(o.extra_final_door_requirement.value)]
-            rule(GOALS[2][0], lambda s, p: s.has("The Final Door", p) and R.energy(500)(s, p)
+            rule(GOALS[2][0], lambda s, p: s.has("Central Isle Shrine Access", p) and R.energy(500)(s, p)
                  and all(b.can_reach(s) for b in bosses))
         mw.completion_condition[p] = lambda s: s.has("Victory", p)
 

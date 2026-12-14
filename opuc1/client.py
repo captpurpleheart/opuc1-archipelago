@@ -27,7 +27,7 @@ except ImportError:
     from CommonClient import CommonContext
 from NetUtils import ClientStatus, NetworkItem
 
-from .data import (GABRI_COLOUR_ITEMS, gabri_colour_bars, RETIRED_TRAPS, ROD_GRADE_BYTES_4, line_level, rod_level_from_items, BASE_ID, CHARACTERS, CRAFTS, DUMMY_RECIPES, GAME, GOALS, ITEM_IDS, ITEM_TABLE, ITEMS,
+from .data import (MID_ISLAND_BOSSES, SECRET_BOSSES, GABRI_COLOUR_ITEMS, gabri_colour_bars, RETIRED_TRAPS, ROD_GRADE_BYTES_4, line_level, rod_level_from_items, BASE_ID, CHARACTERS, CRAFTS, DUMMY_RECIPES, GAME, GOALS, ITEM_IDS, ITEM_TABLE, ITEMS,
                    LOCATION_IDS, LOCATIONS, SHRINE_ACCESS, ROOM_OPTIONS, ART_ITEMS, ROOM_ART,
                    MAP_FRAGMENT_GROUPS, BUILD_SITE_IDS, FRANKY_TRADES, POOL_ITEM_IDS, ROOM_ITEM, LOCATION_TABLE,
                    final_door_bosses)
@@ -271,6 +271,12 @@ class OPUCContext(CommonContext):
         self.wardrobe_done = False                   # wardrobe spots switched on during this Sunny visit
         self.cannon_asked = -1e9                     # last time the Wherever Cannon's event 10010 was requested
         self.map_sent = None                         # field index last written for the PopTracker map (0.1.0 tracker)
+        self.bosses_sent: Optional[List[int]] = None  # boss flags last written for the PopTracker (pack 1.0.1)
+        self.bad_version_said: Optional[str] = None
+        self.shrine_reasons: Dict[int, str] = {}      # locked shrine id -> "Requires ..." (1.1.4)
+        self.touch_last: Optional[Tuple[int, int]] = None
+        self.touch_on: Optional[int] = None
+        self.touch_said: Dict[int, float] = {}
         self.tracker_logic = None                    # PopTracker logic (tracker_logic.TrackerLogic), built on Connected
         self.logic_sent = None                       # last set of in-logic location ids written for the tracker
         self.go_prev = False                         # Game Over revive flag on the last pass (Death Link)
@@ -425,6 +431,7 @@ class OPUCContext(CommonContext):
             self.update_tracker_logic()
         if cmd == "Connected":
             self.map_sent = None                     # write the current island again for the PopTracker map
+            self.bosses_sent = None
             from .tracker_logic import build as build_tracker_logic
             self.tracker_logic = build_tracker_logic(args.get("slot_data", {}))
             self.logic_sent = None
@@ -661,10 +668,26 @@ def apply_items(ctx: OPUCContext, g: "GameState", have: Counter) -> None:
     unlocked = {sid for name, sid in SHRINE_ACCESS.items()
                 if have[name] and (sid not in BUILD_SITE_IDS or franky_ok)}
     # Extra Final Door Requirement (0.31.0): The Final Door also waits for the bosses
-    door_flags = [LOCATION_TABLE[n].check[1] for n in final_door_bosses(int(sd.get("extra_final_door_requirement", 0)))]
+    door_mode = int(sd.get("extra_final_door_requirement", 0))
+    door_flags = [LOCATION_TABLE[n].check[1] for n in final_door_bosses(door_mode)]
     if door_flags and 500 in unlocked and len(g.script_flags(door_flags)) < len(door_flags):
         unlocked.discard(500)
     g.set_shrine_locks(unlocked)
+    # 1.1.4: why each locked shrine is locked, for the on-screen message when it's touched
+    reasons: Dict[int, str] = {}
+    for name, sid in SHRINE_ACCESS.items():
+        if sid in unlocked:
+            continue
+        need = [] if have[name] else [name]
+        if sid in BUILD_SITE_IDS and not franky_ok:
+            need.append("Franky")
+        if need:
+            reasons[sid] = "Requires " + " and ".join(need)
+        elif sid == 500 and door_flags:
+            reasons[sid] = ("Requires every Mid Boss and Island Boss to be defeated" if door_mode == 1
+                            else "Requires every Mid, Island and Secret Boss to be defeated")
+    ctx.shrine_reasons = reasons
+    shrine_prompt(ctx, g)
     g.set_monuments(not int(sd.get("robin_required_for_monuments", 0)) or 6 in owned_chars)
     maps_held = bool(int(sd.get("nami_required_for_maps", 0))) and 4 not in owned_chars
     sunny = sunny_flags == {SUNNY_FLAG, SUNNY_SCENE}
@@ -1070,6 +1093,28 @@ def wardrobe(ctx: "OPUCContext", g: "GameState", have) -> None:
 CANNON_SITE_EVENT, CANNON_BUILT_EVENT = 10009, 10010
 
 
+def shrine_prompt(ctx: "OPUCContext", g: "GameState") -> None:
+    """1.1.4 (user): touching a locked shrine / build site shows why on screen ("Requires Wooded Isle Shrine 2
+    Access"). The game's touch check records the locked shrine and counts the frames the player is on it
+    (SHRINE_TOUCHED); a touch starts when the counter moves again after standing still (or for another shrine).
+    At most once every 4 s per shrine."""
+    sid, n = g.shrine_touched()
+    last = ctx.touch_last
+    ctx.touch_last = (sid, n)
+    moving = last is not None and n != last[1]
+    if not moving:
+        ctx.touch_on = None
+        return
+    if ctx.touch_on == sid:
+        return                                      # still standing on the same one
+    ctx.touch_on = sid
+    now = time.monotonic()
+    if now - ctx.touch_said.get(sid, -99.0) < 4.0 or sid not in ctx.shrine_reasons:
+        return
+    ctx.touch_said[sid] = now
+    ctx.queue_caption(ctx.shrine_reasons[sid], 0b001)
+
+
 def report_map(ctx: "OPUCContext", g: "GameState") -> None:
     """PopTracker pack: the current field (0 Thousand Sunny, 1 Wooded, 2 Gorge, 3 Iceberg, 4 Cave, 5 Central Isle),
     + 100 on the cave page of the map (1.0.7), in data storage key opuc1_map_<team>_<slot>, so the tracker can show
@@ -1085,6 +1130,22 @@ def report_map(ctx: "OPUCContext", g: "GameState") -> None:
     ctx.map_sent = fid
     Utils.async_start(ctx.send_msgs([{"cmd": "Set", "key": f"opuc1_map_{ctx.team}_{ctx.slot}", "default": 0,
                                       "want_reply": False, "operations": [{"operation": "replace", "value": fid}]}]))
+
+
+BOSS_FLAGS = sorted({LOCATION_TABLE[n].check[1] for n in MID_ISLAND_BOSSES + SECRET_BOSSES} | {f for _n, f, _r in GOALS.values()})
+
+
+def report_bosses(ctx: "OPUCContext", g: "GameState") -> None:
+    """PopTracker pack 1.0.1: the bosses beaten in the loaded save (their in-game EventScriptEndFlags) in data storage
+    key opuc1_bosses_<team>_<slot>, so "Bosses Defeated" shows what was really fought - not a location collected from
+    another player's goal (user report: Eneru shown defeated, so a player expected the Doom Guardian to be open).
+    Written when it changes; only for this seed's save."""
+    done = sorted(g.script_flags(BOSS_FLAGS))
+    if done == ctx.bosses_sent:
+        return
+    ctx.bosses_sent = done
+    Utils.async_start(ctx.send_msgs([{"cmd": "Set", "key": f"opuc1_bosses_{ctx.team}_{ctx.slot}", "default": [],
+                                      "want_reply": False, "operations": [{"operation": "replace", "value": done}]}]))
 
 
 def wherever_cannon(ctx: "OPUCContext", g: "GameState", have) -> None:
@@ -1250,7 +1311,7 @@ def read_checks(ctx: OPUCContext, g: "GameState") -> Set[int]:
     found |= {FLAG_LOCS[f] for f in flags if f in FLAG_LOCS}
     # Doom Guardian: script 15030 (final form beaten -> ending -> GameClear) only sets its end flag after the
     # credits, so its function flag (set when 15030 starts, to be confirmed in game) counts as well.
-    final = int(ctx.slot_data.get("goal", 0)) == 2 and (bool(g.func_flags([15030])) or g.game_cleared())
+    final = int(ctx.slot_data.get("goal", 0)) == 2 and (bool(g.func_flags([15030])) or g.cleared_now())
     if (goal_flag in flags or final) and not ctx.goal_sent:
         ctx.goal_sent = True
         Utils.async_start(ctx.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}]))
@@ -1289,6 +1350,11 @@ async def game_loop(ctx: OPUCContext) -> None:
         await asyncio.sleep(0.25)
         try:
             if not g.hooked and not g.hook():
+                if g.bad_version and ctx.bad_version_said != g.bad_version:
+                    ctx.bad_version_said = g.bad_version
+                    logger.error("This copy of One Piece Unlimited Cruise 1 isn't the one the client supports "
+                                 f"({g.bad_version}). Nothing is read or sent. Use an unmodified PAL ROUPAF disc "
+                                 "image (revision 0) with no cheats, patches or mods.")
                 if was_hooked:
                     logger.info("Lost Dolphin. Waiting for it to come back...")
                     was_hooked = False
@@ -1305,7 +1371,8 @@ async def game_loop(ctx: OPUCContext) -> None:
                 continue                                 # change nothing until the server is connected
             ctx.step = "patches"
             # final boss: GameClear() sets the clear byte and asks for a reset right away, so look every pass
-            if int(ctx.slot_data.get("goal", 0)) == 2 and not ctx.goal_sent and g.game_cleared():
+            # (only when the clear byte turned on during this play session: a cleared file leaves it set, 1.1.4)
+            if int(ctx.slot_data.get("goal", 0)) == 2 and not ctx.goal_sent and g.cleared_now():
                 ctx.goal_sent = True
                 ctx.finished_game = True
                 Utils.async_start(ctx.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}]))
@@ -1364,6 +1431,17 @@ async def game_loop(ctx: OPUCContext) -> None:
                                           else "never played with the Archipelago client")
                                        + "). No checks are sent and no items are given. Load this seed's save "
                                          "(or start a new game) from the title screen.")
+            # 1.1.4 (player log: a new game, then a finished game's checks and the goal): if the save data now carries
+            # ANOTHER seed's marker, a different save is loaded than the one we checked - e.g. a reset / reload the
+            # session check missed. Stop and decide again (it's "other": nothing sent or given).
+            if ctx.save_ok and ctx.owner_session == g.sessions and g.settled() and g.save_owner() == "other":
+                logger.warning("A different save seems to be loaded (another seed's save). Checking it again: "
+                               "nothing is sent or given for it.")
+                ctx.owner_session = -1
+                ctx.save_ok = False
+                g.sessions += 1
+                await asyncio.sleep(0.25)
+                continue
             if not g.settled():
                 ctx.owner_session = -1
                 ctx.save_ok = False
@@ -1395,6 +1473,7 @@ async def game_loop(ctx: OPUCContext) -> None:
                 g.easier_fish()
             if g.settled():
                 g.strip_fragment_drops(dust_spot_items(ctx.slot_data))
+            report_bosses(ctx, g)                    # PopTracker: bosses beaten in this save (pack 1.0.1)
             ctx.step = "reading checks"
             # Only once a save has been loaded for a few seconds, and only checks seen on two passes in a row: while
             # a save loads, flag sections and move tables can hold stale or half-written data (public 0.15.0

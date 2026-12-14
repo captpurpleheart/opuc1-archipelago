@@ -1,5 +1,29 @@
 # Changelog
 
+## Version v1.1.4 - Client Fixes & Shrine Messages
+No option changes: 1.1.0+ YAMLs and seeds still work. Update the PopTracker pack to 1.0.1 together with this version.
+
+### **Changes**
+- **Locked Shrines Say What They Need** - Walking into a shrine or build site that isn't open yet shows an on-screen
+  message saying what it needs, e.g. "Requires Wooded Isle Shrine 2 Access", "Requires Franky" (with Franky Is
+  Required for Build Sites), or for The Final Door, every boss that the Extra Final Door Requirement asks for.
+  Uses the on-screen message settings (`/messages off` hides it too).
+- **"The Final Door" item renamed "Central Isle Shrine Access"**, like the other access items. Same item, so older
+  seeds keep working (they still show the old name).
+- **PopTracker 1.0.1: Bosses Defeated follows the game** - a boss portrait only lights up once that boss has really
+  been beaten in your save, not when its location was collected (e.g. by another player's goal). The client sends
+  this, so it needs 1.1.4.
+
+### **Fixes**
+- **Releases on a new game** - fixed a client bug that could read memory while the game was still setting up a
+  save, which could send a finished game's checks (and the goal) on a brand new game. The client now waits until the
+  game is properly loaded, stops if a different seed's save turns up mid-session, and only sends the Doom Guardian
+  goal when the game is actually cleared during play (not from a value left over from an earlier cleared game).
+- **Expanded Storage error on a new game** - `struct.error: 'H' format requires 0 <= number <= 65535` in the client
+  on a new game with Expanded Storage on. This stopped received items from being given.
+- **Unsupported game copies** - the client checks it's running on the supported game (PAL ROUPAF, revision 0,
+  unmodified) and says so instead of connecting to anything else.
+
 ## Version v1.1.3 - A New Game Over Workaround
 No YAML changes: 1.1.0 YAMLs and seeds work as they are.
 

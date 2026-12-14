@@ -6,7 +6,7 @@ Treasure Beneath the Waves** (Wii, PAL `ROUPAF`).
 > **Feature complete.** Every island is in: the **Thousand Sunny, Wooded Isle, Gorge Isle, Iceberg Isle, Cave Isle
 > and the final island (Central Isle)**. Please report bugs!
 >
-> Latest: **1.1.0** (PopTracker Map Tracker, logic fixes) - see [CHANGELOG.md](CHANGELOG.md).
+> Latest: **1.1.4** (client fixes, locked shrine messages, PopTracker 1.0.1) - see [CHANGELOG.md](CHANGELOG.md).
 
 ## What's randomized
 
@@ -24,7 +24,7 @@ base game.
 **Items:** the Straw Hats (you start with one), moves, co-op moves and abilities (including the Arts), tools and
 key items (Pickaxe, Bug-Catcher Net, Vacuum Cleaner, Fishing Rod and upgrades, etc), Usopp's Workshop / Sanji's
 Kitchen / Chopper's Pharmacy / Franky's Supplies, the islands, Gabri levels (or per-colour Energy levels), shrine
-and build site access, The Wherever Cannon, "The Final Door", treasure map fragments, and filler (food and medicine,
+and build site access (including "Central Isle Shrine Access" for The Final Door), The Wherever Cannon, treasure map fragments, and filler (food and medicine,
 also in packages of 3 and 5, Kuwagata, Orbs and Old Gold Coins), plus optional status traps (Burn, Poison, Frozen,
 Paralysis, Sleep, Stun).
 
@@ -60,7 +60,8 @@ Other quality-of-life changes the client makes:
 - Archipelago **0.6.0** or newer
 - Dolphin
 - One Piece Unlimited Cruise Part 1, **European (PAL) version, game ID `ROUPAF`**, unmodified. Any disc format
-  works (ISO, WBFS, RVZ, etc). The Japanese versions are **not** supported.
+  works (ISO, WBFS, RVZ, etc). The Japanese versions are **not** supported. The client checks the game and doesn't
+  connect to anything else.
 - The `dolphin-memory-engine` Python package, should be apart of Archipelago by default, but just in case.
 - Optional: [PopTracker](https://github.com/black-sliver/PopTracker/releases) (0.30.4 or newer) with the
   `OPUC1-AP-Tracker.zip` pack from the Releases page - see [PopTracker](#poptracker) below.
@@ -90,7 +91,8 @@ as it is, open it ("Map Tracker") and connect with the AP button to the same roo
 
 - **Items** along the bottom: the Straw Hats, islands, crafting rooms (with their Art level), tools and key items
   (the Fishing Rod shows its rod and line levels), the six Gabri Energy caps, every Shrine / Build Site access
-  (and when it's done), and the bosses defeated.
+  (and when it's done), and the bosses defeated (a portrait lights up once that boss is beaten in your game, not
+  when its location is collected - needs the client).
 - **Maps** for the Thousand Sunny and every island (Wooded Isle and Central Isle with their cave maps), with a pin
   for every chest, boss, ambush, shrine, build site, Stone Monument, event, crafting recipe (by Art level), fishing
   spot (with each fish's distance), creature net / trap spot and Materialsanity pickup.
